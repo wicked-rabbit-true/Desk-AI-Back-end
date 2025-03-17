@@ -2,14 +2,14 @@ import os
 import io
 import base64
 import httpx
-import tempfile
-import time
+import openai
 from datetime import datetime
-from flask import request, jsonify, send_file, after_this_request
+from flask import request, jsonify, send_file
 from utils.download_best import Download
 
 # Load environment variables
-GROQ_API_KEY = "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"
+GROQ_API_KEY = os.getenv('GROQ_API_KEY', '')
+openai.api_key =  os.getenv('OPEN_AI_API_KEY', '')
 BASE_URL = "https://api.groq.com/openai/v1"
 
 class Transcriber:
@@ -42,11 +42,31 @@ class Transcriber:
             with httpx.Client(verify=False) as client:
                 response = client.post(url, headers=headers, files=files, data=data, timeout=30)
                 response.raise_for_status()  # Raise error for bad responses
-                
+                # print("response.json", response.json())
                 return response.json()
         except Exception as e:
             return {"error": f"Transcription failed: {str(e)}"}
-    
+
+    def chat(self, request):
+        data = request.json
+        user_message = data.get('message', '')
+        transcript_context = data.get('transcriptContext', '')
+
+        prompt = (
+            "You are a knowledgeable assistant capable of answering questions based on the provided document transcript "
+            "or general inquiries. Use the provided transcript context if relevant. But need to answer about trascription text if user ask something related with transcription\n\n"
+            f"Transcript context: {transcript_context}\n\n"
+            f"User message: {user_message}"
+        )
+
+        response = openai.ChatCompletion.create(
+            model="gpt-4o",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=1000,
+        )
+
+        return jsonify({"reply": response.choices[0].message.content})
+
     def import_file(self):
         try:
             file_url = request.json.get('file_url')
@@ -61,16 +81,6 @@ class Transcriber:
 
             # Make sure file is fully closed before deletion
             response = send_file(downloaded_file, as_attachment=True)
-
-            # @after_this_request
-            # def remove_file(response):
-            #     try:
-            #         if os.path.exists(downloaded_file):
-            #             os.remove(downloaded_file)
-            #             print(f"Deleted file: {downloaded_file}")
-            #     except Exception as e:
-            #         print(f"Error deleting file: {e}")
-            #     return response
 
             return response  # Send the file
 
@@ -108,11 +118,25 @@ class Transcriber:
             # Convert audio to Base64 (for frontend display)
             audio_base64 = base64.b64encode(audio_content).decode('utf-8')
 
+            summarize = openai.ChatCompletion.create(
+                model="gpt-4o",
+                messages=[{"role": "user", "content": f"Provide Summarization in content: { result.get('segments', []) }"}],
+                max_tokens=1000,
+            )
+
+            key_points = openai.ChatCompletion.create(
+                model="gpt-4o",
+                messages=[{"role": "user", "content": f"Provide key points with style in content: { result.get('segments', []) }"}],
+                max_tokens=1000,
+            )
+
             return jsonify({
                 "filename": filename,
                 "audio_data": audio_base64,
                 "segments": result.get("segments", []),
-                "dateTime": now.strftime("%b %d, %Y, %I:%M %p")
+                "dateTime": now.strftime("%b %d, %Y, %I:%M %p"),
+                "summarize": summarize.choices[0].message.content,
+                "key_points" : key_points.choices[0].message.content,
             })
 
         except Exception as e:

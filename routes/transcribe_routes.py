@@ -12,3 +12,7 @@ def import_file():
 @transcribe_bp.route('/audio_to_text', methods=['POST'])
 def transcribe_audio():
     return transcriber.transcribe_audio(request)
+
+@transcribe_bp.route('/chat', methods=['POST'])
+def chat():
+    return transcriber.chat(request)
