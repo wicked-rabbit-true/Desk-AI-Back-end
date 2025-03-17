@@ -10,5 +10,5 @@ python-dotenv==1.0.1
 httpx==0.24.1
 ffmpeg-python
 youtube_dl
-openai
 yt-dlp
+openai
