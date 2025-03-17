@@ -11,4 +11,4 @@ httpx==0.24.1
 ffmpeg-python
 youtube_dl
 yt-dlp
-openai
+openai==0.28
