@@ -1,18 +1,24 @@
-from flask import Blueprint, request, jsonify
-from transcribe import Transcriber  # Import your transcriber class
+from flask import Blueprint, request
+from app.transcribe import Transcriber 
+from app.chat_assistant import ChatAssistant
 
-transcribe_bp = Blueprint('transcribe', __name__)  # Create a Blueprint
+transcribe_bp = Blueprint('transcribe', __name__)
 
 transcriber = Transcriber()
+chat_agent = ChatAssistant()
 
-@transcribe_bp.route('/import_file', methods=['POST'])
-def import_file():
-    return transcriber.import_file()
+# @transcribe_bp.route('/import_file', methods=['POST'])
+# def import_file():
+#     return transcriber.import_file()
 
 @transcribe_bp.route('/audio_to_text', methods=['POST'])
 def transcribe_audio():
     return transcriber.transcribe_audio(request)
 
-@transcribe_bp.route('/chat', methods=['POST'])
-def chat():
-    return transcriber.chat(request)
+@transcribe_bp.route('/translation', methods=['POST'])
+def translate_audio():
+    return transcriber.translate_audio(request)
+
+@transcribe_bp.route('/chat_assistant', methods=['POST'])
+def chat_assistant():
+    return chat_agent.ai_assistant(request)
