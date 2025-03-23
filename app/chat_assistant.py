@@ -7,10 +7,6 @@ class ChatAssistant:
     def __init__(self):
         # Ensure API key is set
         api_key = os.getenv("OPENAI_API_KEY")
-
-        if not api_key:
-            raise ValueError("OPENAI_API_KEY environment variable is not set.")
-
         self.client = OpenAI(api_key=api_key)
 
     def _create_assistant(self, train_data_path):
