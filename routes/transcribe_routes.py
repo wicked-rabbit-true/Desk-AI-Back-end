@@ -15,9 +15,13 @@ chat_agent = ChatAssistant()
 def transcribe_audio():
     return transcriber.transcribe_audio(request)
 
-@transcribe_bp.route('/translation', methods=['POST'])
+@transcribe_bp.route('/translate', methods=['POST'])
 def translate_audio():
     return transcriber.translate_audio(request)
+
+@transcribe_bp.route('/update', methods=['POST'])
+def update_transcription():
+    return transcriber.update_transcription(request)
 
 @transcribe_bp.route('/chat_assistant', methods=['POST'])
 def chat_assistant():

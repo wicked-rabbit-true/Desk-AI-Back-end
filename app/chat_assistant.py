@@ -7,7 +7,7 @@ class ChatAssistant:
     def __init__(self):
         # Ensure API key is set
         api_key = os.getenv("OPENAI_API_KEY")
-        
+
         if not api_key:
             raise ValueError("OPENAI_API_KEY environment variable is not set.")
 
@@ -62,7 +62,7 @@ class ChatAssistant:
 
         prompt = f"""
         Below is a conversation transcript.
-        Extract only key discussion points with markdown style.
+        Extract only key discussion points.
 
         Conversation:
         {conversation_text}

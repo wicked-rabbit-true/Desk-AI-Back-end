@@ -3,7 +3,7 @@ import os
 import base64
 import httpx
 import json
-
+import requests
 from flask import jsonify
 from app.chat_assistant import ChatAssistant
 from utils.format_datetime import current_date_time
@@ -17,7 +17,7 @@ class Transcriber:
     def __init__(self):
         
         self.api_key = GROQ_API_KEY
-        self.base_url = BASE_URL
+        self.groq_base_url = BASE_URL
         self.current_date = current_date_time()
         self.chat_assistant = ChatAssistant()
 
@@ -36,7 +36,7 @@ class Transcriber:
     def process_audio(self, audio_content: bytes, model: str, language: str = None):
         """Processes audio content using the Groq API."""
 
-        url = f"{self.base_url}/audio/transcriptions"
+        url = f"{self.groq_base_url}/audio/transcriptions"
         headers = {"Authorization": f"Bearer {self.api_key}"}
         
         file = io.BytesIO(audio_content)
@@ -56,7 +56,7 @@ class Transcriber:
             "filename": filename,
             "transcription": transcription
         }
-        # Define the file path
+
         file_path = f'data/{filename}.json'
 
         try:
@@ -67,9 +67,66 @@ class Transcriber:
         except Exception as e:
             return {"error": f"Failed to store data: {str(e)}"}
 
-    def translate_audio():
-        
-        return
+    def translate_text_groq(self, text, target_language):
+        headers = {
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json",
+        }
+
+        payload = {
+            "model": "llama3-70b-8192",
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        f"You are a helpful translator. Detect the original language of the provided text automatically "
+                        f"and translate it into {target_language}. "
+                        "Provide only the translated text without any explanations or additional commentary."
+                    )
+                },
+                {
+                    "role": "user",
+                    "content": text
+                }
+            ],
+            "temperature": 0.3,
+        }
+
+        response = requests.post(f"{self.groq_base_url}/chat/completions", headers=headers, json=payload)
+
+        if response.status_code == 200:
+            translated_text = response.json()["choices"][0]["message"]["content"].strip()
+            return translated_text
+        else:
+            print(f"Groq API Error: {response.status_code} - {response.text}")
+            return text  # fallback if translation fails
+
+    # Main translation and storage method
+    def translate_audio(self, request):
+        data = request.get_json(silent=True) or {}
+        file_name = data.get("filename", "")
+        lang = data.get('lang', '')
+        transcription = data.get('transcription', [])
+
+        for segment in transcription:
+            original_text = segment['text']
+            segment['text'] = self.translate_text_groq(original_text, lang)
+
+        self.store_transcription(file_name, transcription)
+
+        return jsonify({"status": "success", "transcription": transcription})
+    
+    def update_transcription(self, request):
+        data = request.get_json(silent=True) or {}
+        file_name = data.get("filename")
+        segments = data.get('segments', [])
+
+        if not file_name:
+            return jsonify({"status": "error", "message": "Filename is missing"}), 400
+
+        self.store_transcription(file_name, segments)
+        return jsonify({"status": "success"})
+    
     def transcribe_audio(self, request):
         """Handles transcription API endpoint."""
 
@@ -114,5 +171,6 @@ class Transcriber:
             "summarize": summarzie,
             "key_points": key_points,
             "ai_assistant_id": assistant_id,
-            "ai_thread_id": thread_id
+            "ai_thread_id": thread_id,
+            "lang": language
         })
