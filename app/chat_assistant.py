@@ -3,16 +3,12 @@ from openai import OpenAI
 from flask import jsonify
 import json
 
+# Ensure API key is set
+api_key = os.getenv("OPENAI_API_KEY", "")
+
 class ChatAssistant:
     def __init__(self):
-        # Ensure API key is set
-        # api_key = os.getenv("OPENAI_API_KEY")
         
-        api_key = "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"
-        
-        if not api_key:
-            raise ValueError("OPENAI_API_KEY environment variable is not set.")
-
         self.client = OpenAI(api_key=api_key)
 
     def _create_assistant(self, train_data_path):
