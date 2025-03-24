@@ -67,11 +67,18 @@ class Transcriber:
         except Exception as e:
             return {"error": f"Failed to store data: {str(e)}"}
 
-    def translate_text_groq(self, text, target_language):
+    
+    def translate_text_groq(self, transcription, target_language):
         headers = {
-            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        
+        # Convert transcription to JSON string if needed.
+        if not isinstance(transcription, str):
+            transcription_str = json.dumps(transcription, ensure_ascii=False)
+        else:
+            transcription_str = transcription
 
         payload = {
             "model": "llama3-70b-8192",
@@ -79,19 +86,19 @@ class Transcriber:
                 {
                     "role": "system",
                     "content": (
-                        f"You are a helpful translator. Detect the original language of the provided text automatically "
-                        f"and translate it into {target_language}. "
-                        "Provide only the translated text without any explanations or additional commentary."
+                        f"You are a helpful translator. Detect the original language of the provided text in JSON object automatically "
+                        f"and translate sentence of text key in JSON object below into {target_language}. "
+                        "Output the JSON using native characters without unicode escape sequences. Provide only the translated JSON without any explanations or additional commentary."
                     )
                 },
                 {
                     "role": "user",
-                    "content": text
+                    "content": transcription_str
                 }
             ],
             "temperature": 0.3,
         }
-
+        
         response = requests.post(f"{self.groq_base_url}/chat/completions", headers=headers, json=payload)
 
         if response.status_code == 200:
@@ -99,22 +106,30 @@ class Transcriber:
             return translated_text
         else:
             print(f"Groq API Error: {response.status_code} - {response.text}")
-            return text  # fallback if translation fails
+            return transcription  # fallback if translation fails
 
-    # Main translation and storage method
     def translate_audio(self, request):
         data = request.get_json(silent=True) or {}
         file_name = data.get("filename", "")
-        lang = data.get('lang', '')
-        transcription = data.get('transcription', [])
-
-        for segment in transcription:
-            original_text = segment['text']
-            segment['text'] = self.translate_text_groq(original_text, lang)
-
-        self.store_transcription(file_name, transcription)
-
-        return jsonify({"status": "success", "transcription": transcription})
+        lang = data.get("lang", "")
+        transcription = data.get("transcription", [])
+        
+        # Get the translated transcription (could be a string or already a list)
+        translated_transcription_raw = self.translate_text_groq(transcription, lang)
+        print("translated_transcription", translated_transcription_raw)
+        
+        # If the returned value is a string, try to load it as JSON.
+        if isinstance(translated_transcription_raw, str):
+            try:
+                translated_transcription_obj = json.loads(translated_transcription_raw)
+            except json.JSONDecodeError:
+                translated_transcription_obj = translated_transcription_raw
+        else:
+            translated_transcription_obj = translated_transcription_raw
+        
+        # Store and return the parsed JSON object.
+        self.store_transcription(file_name, translated_transcription_obj)
+        return jsonify({"status": "success", "transcription": translated_transcription_obj})
     
     def update_transcription(self, request):
         data = request.get_json(silent=True) or {}
