@@ -3,21 +3,23 @@ from openai import OpenAI
 from flask import jsonify
 import json
 
-# Ensure API key is set
-api_key = os.getenv("OPENAI_API_KEY", "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+
+if OPENAI_API_KEY is None:
+    raise ValueError("API key is not set. Please set the OPENAI_API_KEY environment variable.")
 
 class ChatAssistant:
     def __init__(self):
-        
-        self.client = OpenAI(api_key=api_key)
+        # Ensure API key is set
+        self.client = OpenAI(api_key=OPENAI_API_KEY)
 
     def _create_assistant(self, train_data_path):
         """Creates an OpenAI Assistant if not already created."""
         try:
-            
-            with open(train_data_path) as train_file:
+            # Open the file using UTF-8 encoding to avoid charset issues.
+            with open(train_data_path, 'r', encoding='utf-8') as train_file:
                 train_data = json.load(train_file)
-                
+                    
             assistant = self.client.beta.assistants.create(
                 name="Personal AI Assistant",
                 instructions=f"""
@@ -26,12 +28,12 @@ class ChatAssistant:
                 """,
                 model="gpt-4o",
             )
-            
+                    
             return assistant.id
         except Exception as e:
             print(f"❌ Error creating assistant: {e}")
             return None
-
+        
     def _create_thread(self):
         """Gets an existing thread or creates a new one for conversation history."""
         thread = self.client.beta.threads.create()
