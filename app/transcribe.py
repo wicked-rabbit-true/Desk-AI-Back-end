@@ -4,7 +4,9 @@ import base64
 import json
 import httpx
 import ast
-from flask import jsonify
+import uuid
+from flask import request, jsonify, send_file, after_this_request
+from utils.download_best import Download
 from app.chat_assistant import ChatAssistant
 from utils.format_datetime import current_date_time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,13 +22,22 @@ class Transcriber:
         self.groq_base_url = BASE_URL
         self.current_date = current_date_time()
         self.chat_assistant = ChatAssistant()
-        # Create a persistent HTTP client for reuse
         self.http_client = httpx.Client(verify=False, timeout=30)
-        # Executor for concurrent tasks
         self.executor = ThreadPoolExecutor(max_workers=3)
+        self.translation_executor = ThreadPoolExecutor(max_workers=5)
 
-    def _make_request(self, url: str, headers: dict, files: dict = None, data: dict = None):
-        """Helper function to send HTTP requests with error handling using the persistent client."""
+    def process_audio(self, audio_content: bytes, model: str, language: str = None):
+        """Processes audio content using the Groq API."""
+        
+        url = f"{self.groq_base_url}/audio/transcriptions"
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        file_obj = io.BytesIO(audio_content)
+        files = {"file": ("audio.mp3", file_obj)}
+        data = {"model": model, "response_format": "verbose_json"}
+        
+        if language:
+            data["language"] = language
+        
         try:
             response = self.http_client.post(url, headers=headers, files=files, data=data)
             response.raise_for_status()
@@ -36,25 +47,12 @@ class Transcriber:
         except Exception as e:
             return {"error": f"Unexpected error: {str(e)}"}
 
-    def process_audio(self, audio_content: bytes, model: str, language: str = None):
-        """Processes audio content using the Groq API."""
-        url = f"{self.groq_base_url}/audio/transcriptions"
-        headers = {"Authorization": f"Bearer {self.api_key}"}
-        
-        file = io.BytesIO(audio_content)
-        files = {"file": ("audio.mp3", file)}
-        data = {"model": model, "response_format": "verbose_json"}
-        if language:
-            data["language"] = language
-        return self._make_request(url, headers, files, data)
-    
-    def store_transcription(self, filename, transcription):
+    def store_transcription(self, uu_id, filename, transcription):
         """Stores the transcription JSON to a file using UTF-8 encoding."""
-        data = {
-            "filename": filename,
-            "transcription": transcription
-        }
-        file_path = f"data/{filename}.json"
+        
+        data = {"uu_id":uu_id, "filename": filename, "transcription": transcription}
+        file_path = f"data/{uu_id}.json"
+        
         try:
             with open(file_path, 'w', encoding='utf-8') as file:
                 json.dump(data, file, ensure_ascii=False, indent=2)
@@ -62,13 +60,41 @@ class Transcriber:
         except Exception as e:
             return {"error": f"Failed to store data: {str(e)}"}
 
+    def import_file(self):
+        try:
+            file_url = request.json.get('file_url')
+            if not file_url:
+                return jsonify({"error": "No file URL provided"}), 400
+
+            download_instance = Download()
+            downloaded_file = download_instance.download_from_url(file_url)
+
+            if not downloaded_file or not os.path.exists(downloaded_file):
+                return jsonify({"error": "Failed to import the file"}), 500
+
+            # Make sure file is fully closed before deletion
+            response = send_file(downloaded_file, as_attachment=True)
+
+            @after_this_request
+            def remove_file(response):
+                try:
+                    if os.path.exists(downloaded_file):
+                        os.remove(downloaded_file)
+                        print(f"Deleted file: {downloaded_file}")
+                except Exception as e:
+                    print(f"Error deleting file: {e}")
+                return response
+
+            return response  # Send the file
+
+        except Exception as e:
+            return jsonify({"error": f"Failed to import file: {str(e)}"}), 500
     def translate_text_groq(self, transcription, target_language):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        
-        # Convert transcription to JSON string if needed.
+
         if not isinstance(transcription, str):
             transcription_str = json.dumps(transcription, ensure_ascii=False)
         else:
@@ -82,7 +108,7 @@ class Transcriber:
                     "content": (
                         f"You are a helpful translator. The following input is a JSON array where each object contains keys 'id', 'start', 'end', and 'text'. "
                         f"Translate the 'text' field of each object into {target_language} while keeping the other keys intact. "
-                        "Output only a valid JSON array with these objects, using native characters do not include slash and unicode and no additional commentary."
+                        "Output only a valid JSON array with these objects, using native characters, do not escape unicode, and no additional commentary."
                     )
                 },
                 {
@@ -107,7 +133,7 @@ class Transcriber:
                 parsed_translation = json.loads(translated_text)
             except json.JSONDecodeError as json_err:
                 print("Error decoding JSON:", json_err)
-                print("error transcription:", translated_text)
+                print("Translation output:", translated_text)
                 try:
                     parsed_translation = ast.literal_eval(translated_text)
                 except Exception as e:
@@ -123,19 +149,23 @@ class Transcriber:
         file_name = data.get("filename", "")
         lang = data.get("lang", "")
         transcription = data.get("transcription", [])
-
-        # Helper function to split list into chunks
+        
         def split_chunks(lst, chunk_size):
             for i in range(0, len(lst), chunk_size):
                 yield lst[i:i+chunk_size]
-
+        
+        # Submit translation tasks concurrently for each chunk.
+        futures = [
+            self.translation_executor.submit(self.translate_text_groq, chunk, lang)
+            for chunk in split_chunks(transcription, 20)
+        ]
         merged_translated = []
-        for chunk in split_chunks(transcription, 20):
-            translated_chunk = self.translate_text_groq(chunk, lang)
-            if isinstance(translated_chunk, list):
-                merged_translated.extend(translated_chunk)
+        for future in futures:
+            result = future.result()
+            if isinstance(result, list):
+                merged_translated.extend(result)
             else:
-                merged_translated.append(translated_chunk)
+                merged_translated.append(result)
 
         self.store_transcription(file_name, merged_translated)
         return jsonify({"status": "success", "transcription": merged_translated})
@@ -151,6 +181,7 @@ class Transcriber:
     
     def transcribe_audio(self, request):
         """Handles the audio transcription endpoint and concurrently runs post-processing tasks."""
+        
         file = request.files.get('file')
         file_name = file.filename
         
@@ -158,6 +189,8 @@ class Transcriber:
             return jsonify({"error": "No file selected"}), 400
         
         audio_content = file.read()
+        filename = file.filename
+        uu_id = uuid.uuid4().hex
         language = request.form.get("lang")
         speakers = request.form.get("speakers")
         
@@ -171,10 +204,9 @@ class Transcriber:
             return jsonify(result), 500
         
         transcription = result.get("segments", [])
-        train_data_path = self.store_transcription(file_name, transcription)
+        train_data_path = self.store_transcription(uu_id, filename, transcription)
         audio_base64 = base64.b64encode(audio_content).decode('utf-8')
         
-        # Run summarization and key point extraction concurrently using the persistent executor.
         conversation_text = " ".join([seg["text"] for seg in transcription])
         summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text)
         key_points_future = self.executor.submit(self.chat_assistant.extract_key_points, conversation_text)
@@ -185,7 +217,8 @@ class Transcriber:
         thread_id = self.chat_assistant._create_thread()
         
         return jsonify({
-            "filename": file.filename,
+            "filename": filename,
+            "uuid": uu_id,
             "audio_data": audio_base64,
             "segments": transcription,
             "dateTime": self.current_date,

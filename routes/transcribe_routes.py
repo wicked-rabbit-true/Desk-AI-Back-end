@@ -7,9 +7,9 @@ transcribe_bp = Blueprint('transcribe', __name__)
 transcriber = Transcriber()
 chat_agent = ChatAssistant()
 
-# @transcribe_bp.route('/import_file', methods=['POST'])
-# def import_file():
-#     return transcriber.import_file()
+@transcribe_bp.route('/import_file', methods=['POST'])
+def import_file():
+    return transcriber.import_file()
 
 @transcribe_bp.route('/audio_to_text', methods=['POST'])
 def transcribe_audio():
