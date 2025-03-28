@@ -182,23 +182,32 @@ class Transcriber:
     def transcribe_audio(self, request):
         """Handles the audio transcription endpoint and concurrently runs post-processing tasks."""
         
-        file = request.files.get('file')
-        file_name = file.filename
+        uploaded_file_name = request.form.get("uploaded_file_name")
+        uploads_dir = os.path.join(os.getcwd(), "uploads")
+        file_path = os.path.join(uploads_dir, uploaded_file_name)
         
-        if not file or file_name == '':
-            return jsonify({"error": "No file selected"}), 400
+        try:
+            with open(file_path, "rb") as file:  # Open file in binary mode for audio content
+                audio_content = file.read()
+                filename = os.path.basename(file_path)  # Extract filename using os.path.basename
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
         
-        audio_content = file.read()
-        filename = file.filename
+        print("filename", filename)
+        
         uu_id = uuid.uuid4().hex
         language = request.form.get("lang")
         speakers = request.form.get("speakers")
+        
+        print("start processing audio")
         
         result = self.process_audio(
             audio_content=audio_content,
             model='whisper-large-v3',
             language=language
         )
+
+        print("end processing audio")
         
         if "error" in result:
             return jsonify(result), 500
@@ -210,6 +219,7 @@ class Transcriber:
         conversation_text = " ".join([seg["text"] for seg in transcription])
         summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text)
         key_points_future = self.executor.submit(self.chat_assistant.extract_key_points, conversation_text)
+
         summarize_result = summarize_future.result()
         key_points_result = key_points_future.result()
         

@@ -1,7 +1,7 @@
 from flask import Blueprint, request
 from app.transcribe import Transcriber 
 from app.chat_assistant import ChatAssistant
-
+from utils.upload import upload_file
 transcribe_bp = Blueprint('transcribe', __name__)
 
 transcriber = Transcriber()
@@ -26,3 +26,7 @@ def update_transcription():
 @transcribe_bp.route('/chat_assistant', methods=['POST'])
 def chat_assistant():
     return chat_agent.ai_assistant(request)
+
+@transcribe_bp.route('/upload_file', methods=['POST'])
+def upload():
+    return upload_file(request)
