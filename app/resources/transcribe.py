@@ -7,19 +7,19 @@ import ast
 import uuid
 from flask import request, jsonify, send_file, after_this_request
 from utils.download_best import Download
-from app.chat_assistant import ChatAssistant
+from app.resources.chat_assistant import ChatAssistant
 from utils.format_datetime import current_date_time
 from concurrent.futures import ThreadPoolExecutor
 
 # Load environment variables
 GROQ_API_KEY = os.getenv('GROQ_API_KEY', '')
-BASE_URL = os.getenv('GROQ_BASE_URL', '')
+GROQ_BASE_URL = os.getenv('GROQ_BASE_URL', '')
 
 class Transcriber:
     
     def __init__(self):
         self.api_key = GROQ_API_KEY
-        self.groq_base_url = BASE_URL
+        self.groq_base_url = GROQ_BASE_URL
         self.current_date = current_date_time()
         self.chat_assistant = ChatAssistant()
         self.http_client = httpx.Client(verify=False, timeout=30)

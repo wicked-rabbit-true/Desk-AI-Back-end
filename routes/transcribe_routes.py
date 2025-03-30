@@ -1,7 +1,8 @@
 from flask import Blueprint, request
-from app.transcribe import Transcriber 
-from app.chat_assistant import ChatAssistant
+from app.resources.transcribe import Transcriber 
+from app.resources.chat_assistant import ChatAssistant
 from utils.upload import upload_file
+
 transcribe_bp = Blueprint('transcribe', __name__)
 
 transcriber = Transcriber()

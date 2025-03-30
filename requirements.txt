@@ -12,3 +12,4 @@ ffmpeg-python
 youtube_dl
 yt-dlp
 openai==1.67.0
+Flask-BasicAuth==0.2.0
