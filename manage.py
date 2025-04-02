@@ -14,6 +14,7 @@ config_setup(app)
 third_party_setup(app)
 
 # Create database tables (use Flask-Migrate in production)
+# manage.py (once)
 with app.app_context():
     db.create_all()
 

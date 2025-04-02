@@ -10,18 +10,21 @@ class User(db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     first_name = db.Column(db.String(50), nullable=False)
     last_name = db.Column(db.String(50), nullable=False)
+    phone_number = db.Column(db.String(20))
     status = db.Column(db.Integer, default=0)
-    isVerify = db.Column(db.Integer, default=0)
-    role = db.Column(db.Integer, default=1)
-    verifyCode = db.Column(db.String(255))
+    role = db.Column(db.String(20), default=1)
+    verify_code = db.Column(db.String(255))
+    email_verify = db.Column(db.Integer, default=0)
+    phone_verify = db.Column(db.Integer, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
-    def __init__(self, email, password, first_name, last_name):
+    def __init__(self, email, password, first_name, last_name, verify_code):
         self.email = email
         self.password_hash = self.generate_hash(password)
         self.first_name = first_name
         self.last_name = last_name
+        self.verify_code = verify_code
     
     @staticmethod
     def generate_hash(password):
