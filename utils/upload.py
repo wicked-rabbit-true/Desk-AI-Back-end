@@ -11,9 +11,11 @@ def allowed_file(filename: str) -> bool:
 def upload_file(request):
 
     uploads_dir = os.path.join(os.getcwd(), "uploads")
+    
     # Check if the request contains the file part
     if 'file' not in request.files:
         return jsonify({'message': 'No file part in the request'}), 400
+    
     file = request.files.get('file')
     file_name = file.filename
     

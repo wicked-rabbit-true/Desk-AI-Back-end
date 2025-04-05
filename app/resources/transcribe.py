@@ -89,6 +89,7 @@ class Transcriber:
 
         except Exception as e:
             return jsonify({"error": f"Failed to import file: {str(e)}"}), 500
+
     def translate_text_groq(self, transcription, target_language):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -182,7 +183,8 @@ class Transcriber:
     def transcribe_audio(self, request):
         """Handles the audio transcription endpoint and concurrently runs post-processing tasks."""
         
-        uploaded_file_name = request.form.get("uploaded_file_name")
+        data = request.get_json(silent=True) or {}
+        uploaded_file_name = data.get("uploaded_file_name")
         uploads_dir = os.path.join(os.getcwd(), "uploads")
         file_path = os.path.join(uploads_dir, uploaded_file_name)
         
@@ -193,11 +195,9 @@ class Transcriber:
         except Exception as e:
             return jsonify({"error": str(e)}), 500
         
-        print("filename", filename)
-        
         uu_id = uuid.uuid4().hex
-        language = request.form.get("lang")
-        speakers = request.form.get("speakers")
+        language = data.get("lang")
+        speakers = data.get("speakers")
         
         print("start processing audio")
         
@@ -207,14 +207,11 @@ class Transcriber:
             language=language
         )
 
-        print("end processing audio")
-        
         if "error" in result:
             return jsonify(result), 500
         
         transcription = result.get("segments", [])
         train_data_path = self.store_transcription(uu_id, filename, transcription)
-        audio_base64 = base64.b64encode(audio_content).decode('utf-8')
         
         conversation_text = " ".join([seg["text"] for seg in transcription])
         summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text)
@@ -229,7 +226,6 @@ class Transcriber:
         return jsonify({
             "filename": filename,
             "uuid": uu_id,
-            "audio_data": audio_base64,
             "segments": transcription,
             "dateTime": self.current_date,
             "summarize": summarize_result,
