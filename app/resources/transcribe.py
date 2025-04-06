@@ -5,6 +5,7 @@ import json
 import httpx
 import ast
 import uuid
+import random
 from flask import request, jsonify, send_file, after_this_request
 from utils.download_best import Download
 from app.resources.chat_assistant import ChatAssistant
@@ -89,7 +90,6 @@ class Transcriber:
 
         except Exception as e:
             return jsonify({"error": f"Failed to import file: {str(e)}"}), 500
-
     def translate_text_groq(self, transcription, target_language):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -149,6 +149,7 @@ class Transcriber:
         data = request.get_json(silent=True) or {}
         file_name = data.get("filename", "")
         lang = data.get("lang", "")
+        uu_id = data.get("uuid", "")
         transcription = data.get("transcription", [])
         
         def split_chunks(lst, chunk_size):
@@ -168,30 +169,31 @@ class Transcriber:
             else:
                 merged_translated.append(result)
 
-        self.store_transcription(file_name, merged_translated)
+        self.store_transcription(uu_id, file_name, merged_translated)
         return jsonify({"status": "success", "transcription": merged_translated})
     
     def update_transcription(self, request):
         data = request.get_json(silent=True) or {}
         file_name = data.get("filename")
+        uu_id = data.get("uuid")
         segments = data.get('segments', [])
         if not file_name:
             return jsonify({"status": "error", "message": "Filename is missing"}), 400
-        self.store_transcription(file_name, segments)
+        self.store_transcription(uu_id, file_name, segments)
         return jsonify({"status": "success"})
     
     def transcribe_audio(self, request):
         """Handles the audio transcription endpoint and concurrently runs post-processing tasks."""
         
         data = request.get_json(silent=True) or {}
-        uploaded_file_name = data.get("uploaded_file_name")
+        file_name = data.get("file_name")
+        changed_file_name = data.get("changed_file_name")
         uploads_dir = os.path.join(os.getcwd(), "uploads")
-        file_path = os.path.join(uploads_dir, uploaded_file_name)
+        file_path = os.path.join(uploads_dir, changed_file_name)
         
         try:
             with open(file_path, "rb") as file:  # Open file in binary mode for audio content
                 audio_content = file.read()
-                filename = os.path.basename(file_path)  # Extract filename using os.path.basename
         except Exception as e:
             return jsonify({"error": str(e)}), 500
         
@@ -207,13 +209,19 @@ class Transcriber:
             language=language
         )
 
+        print("end processing audio")
+        
         if "error" in result:
             return jsonify(result), 500
         
         transcription = result.get("segments", [])
-        train_data_path = self.store_transcription(uu_id, filename, transcription)
+        train_data_path = self.store_transcription(uu_id, file_name, transcription)
+
+        if int(speakers) > 0:
+            for segment in transcription:
+                segment["speaker"] = random.randint(1, int(speakers))
         
-        conversation_text = " ".join([seg["text"] for seg in transcription])
+        conversation_text = result.get("text", "")
         summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text)
         key_points_future = self.executor.submit(self.chat_assistant.extract_key_points, conversation_text)
 
@@ -224,7 +232,7 @@ class Transcriber:
         thread_id = self.chat_assistant._create_thread()
         
         return jsonify({
-            "filename": filename,
+            "filename": file_name,
             "uuid": uu_id,
             "segments": transcription,
             "dateTime": self.current_date,

@@ -12,7 +12,6 @@ def generate_verification_code():
 
 def send_verification_email(user_email, verification_code):
     """Send verification code to user's email."""
-    print(os.environ.get('SENDGRID_API_KEY'))
     try:
         html = f'''
             <h1>Email Verification</h1>
