@@ -1,7 +1,7 @@
 from flask import Flask
 from flask_cors import CORS
 from dotenv import load_dotenv
-from app.routes import route_setup
+from app.route import route_setup
 from app.config import config_setup
 from app.extensions import third_party_setup, db
 load_dotenv(".env")

@@ -1,6 +1,5 @@
 import io
 import os
-import base64
 import json
 import httpx
 import ast
