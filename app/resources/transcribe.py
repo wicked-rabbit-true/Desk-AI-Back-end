@@ -89,6 +89,7 @@ class Transcriber:
 
         except Exception as e:
             return jsonify({"error": f"Failed to import file: {str(e)}"}), 500
+
     def translate_text_groq(self, transcription, target_language):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
