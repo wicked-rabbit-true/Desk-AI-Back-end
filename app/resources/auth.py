@@ -17,10 +17,10 @@ class Auth:
         last_name = data.get('lastName')
         
         if not email or not password:
-            return jsonify({"msg": "Email and password are required"}), 400
+            return jsonify({"msg": "Email and password are required", "status": 0}), 400
 
         if User.query.filter_by(email=email).first():
-            return jsonify({"msg": "User already exists"}), 400
+            return jsonify({"msg": "User already exists", "status": 0}), 400
 
         # Generate email verification code
         email_verification_code = generate_verification_code()
@@ -39,13 +39,14 @@ class Auth:
         
         # Send verification email
         if not send_verification_email(email, email_verification_code):
-            return jsonify({"msg": "Failed to send verification email"}), 500
+            return jsonify({"msg": "Failed to send verification email", "status": 0}), 500
 
         # Generate a JWT token using the email as identity
         access_token = create_access_token(identity=email)
         refresh_token = create_refresh_token(identity=email)
 
         return jsonify({
+            "status": 1,
             "accessToken": access_token, 
             "refreshToken": refresh_token,  
             "user": user.to_dict(),
@@ -108,12 +109,12 @@ class Auth:
             return jsonify({"msg": "User not found"}), 404
         
         verification_code = generate_verification_code()
-        print(verification_code)
-        user.verify_code = verification_code
-        db.session.commit()
 
         if not send_whatsapp_verification(phone_number, verification_code):
             return jsonify({"msg": "Failed to send WhatsApp verification"}), 500
+        
+        user.verify_code = verification_code
+        db.session.commit()
 
         return jsonify({"msg": "Phone code sent successfully"}), 200
 
@@ -164,7 +165,6 @@ class Auth:
             return jsonify({
                 "msg": "Email and password are required",
                 "status": 0,
-                "code": "MISSING_CREDENTIALS"
             }), 400
 
         user = User.query.filter_by(email=email).first()
@@ -173,14 +173,12 @@ class Auth:
             return jsonify({
                 "msg": "User not found",
                 "status": 0,
-                "code": "USER_NOT_FOUND"
             }), 404
 
         if not user.check_password(password):
             return jsonify({
                 "msg": "Invalid credentials",
                 "status": 0,
-                "code": "INVALID_CREDENTIALS"
             }), 401
 
         # Generate tokens
@@ -192,7 +190,6 @@ class Auth:
             return jsonify({
                 "msg": "Please verify your email first",
                 "status": 0,
-                "code": "EMAIL_VERIFICATION_REQUIRED",
                 "email_verify": False,
                 "accessToken": access_token,
                 "refreshToken": refresh_token,
@@ -203,7 +200,6 @@ class Auth:
             return jsonify({
                 "msg": "Please verify your phone number first",
                 "status": 0,
-                "code": "PHONE_VERIFICATION_REQUIRED",
                 "phone_verify": False,
                 "accessToken": access_token,
                 "refreshToken": refresh_token,
@@ -213,7 +209,6 @@ class Auth:
         return jsonify({
             "msg": "Sign in successful",
             "status": 1,
-            "code": "SUCCESS",
             "accessToken": access_token,
             "refreshToken": refresh_token,
             "user": user_data
