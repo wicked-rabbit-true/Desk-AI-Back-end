@@ -13,8 +13,8 @@ Flask-JWT-Extended==4.4.4
 sqlalchemy>=2.0.16  # Updated for compatibility with flask-sqlalchemy
 Flask-SQLAlchemy>=3.1.1  # Added to ensure compatibility
 Flask-BasicAuth==0.2.0
-psycopg2==2.9.10
-python-dotenv==0.21.0
+
+python-dotenv
 
 ffmpeg-python
 youtube_dl
@@ -24,3 +24,8 @@ passlib==1.7.4
 twilio
 Flask-Mail
 sendgrid
+fitz
+frontend
+tools
+mistralai
+pdf2image
