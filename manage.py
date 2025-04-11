@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from app.route import route_setup
 from app.config import config_setup
 from app.extensions import third_party_setup, db
+
 load_dotenv(".env")
 
 def create_app():
@@ -13,7 +14,7 @@ def create_app():
     route_setup(app)
     config_setup(app)
     third_party_setup(app)
-
+    
     # Create database tables (use Flask-Migrate in production)
     with app.app_context():
         #db.drop_all()
@@ -25,4 +26,4 @@ app = create_app()
 
 if __name__ == '__main__':
     # Use a specific port and host to avoid socket issues
-    app.run(host='127.0.0.1', port=5000, debug=True, use_reloader=False)
+    app.run(host='167.71.20.84', port=8000, debug=True, use_reloader=False)
