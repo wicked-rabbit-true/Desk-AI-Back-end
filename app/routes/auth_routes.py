@@ -33,7 +33,6 @@ def verify_whatsapp():
     return auth_resource.verify_whatsapp(request)
 
 @auth_bp.route('/resend-verification', methods=['POST'])
-@jwt_required()
 def resend_verification():
     return auth_resource.resend_verification(request)
 

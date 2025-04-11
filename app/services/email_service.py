@@ -3,6 +3,10 @@ import random
 import string
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
+from app.services.token_service import generate_token_with_expiration
+
+# Get token expiration time from environment or use default of 10 minutes
+TOKEN_EXPIRATION_TIME = int(os.environ.get('TOKEN_EXPIRATION_TIME', 10))
 
 def generate_verification_code():
     """Generate a 6-digit verification code."""
@@ -11,16 +15,20 @@ def generate_verification_code():
 def send_verification_email(user_email, verification_code):
     """Send verification code to user's email."""
     try:
+        token = generate_token_with_expiration(user_email)
+
         html = f'''
             <h1>Email Verification</h1>
-            <p>Your verification code is: <strong>{verification_code}</strong></p>
-            <p>This code will expire in 10 minutes.</p>
-            <p>If you did not request this code, please ignore this email.</p>
+            <p>Click the link below to verify your email:</p>
+            <p><a href="http://localhost:8082/auth/verify-email?token={token}">Verify Email</a></p>
+            <p>Or use this verification code: <strong>{verification_code}</strong></p>
+            <p>This verification will expire in {TOKEN_EXPIRATION_TIME} minutes.</p>
+            <p>If you did not request this verification, please ignore this email.</p>
         '''
         message = Mail(
             from_email='dev.grisel.tech1025@gmail.com',
             to_emails=user_email,
-            subject='Email Verification Code',
+            subject='Desk AI - Email Verification',
             html_content=html
         )
 
