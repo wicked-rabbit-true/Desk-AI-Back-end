@@ -20,7 +20,7 @@ def send_verification_email(user_email, verification_code):
         html = f'''
             <h1>Email Verification</h1>
             <p>Click the link below to verify your email:</p>
-            <p><a href="http://localhost:8082/auth/verify-email?token={token}">Verify Email</a></p>
+            <p><a href="http://maariv.uk/auth/verify-email?token={token}">Verify Email</a></p>
             <p>Please use this verification code: <strong>{verification_code}</strong></p>
             <p>This verification will expire in {TOKEN_EXPIRATION_TIME} minutes.</p>
             <p>If you did not request this verification, please ignore this email.</p>
