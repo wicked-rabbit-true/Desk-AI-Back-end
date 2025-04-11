@@ -33,7 +33,7 @@ class User(db.Model):
         
     def check_password(self, password):
         return sha256.verify(password, self.password_hash)
-    
+
     def to_dict(self):
         return {
             "id": self.id,
