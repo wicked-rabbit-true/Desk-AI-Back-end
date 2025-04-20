@@ -21,7 +21,7 @@ class Auth:
         
         if not email or not password:
             return jsonify({
-                "msg": "Email and password are required",
+                "message": "Email and password are required",
                 "status": 0,
             }), 400
 
@@ -29,30 +29,30 @@ class Auth:
         
         if not user:
             return jsonify({
-                "msg": "User not found",
+                "message": "User not found",
                 "status": 0,
             }), 404
 
         if not user.check_password(password):
             return jsonify({
-                "msg": "Invalid credentials",
+                "message": "Invalid credentials",
                 "status": 0,
             }), 401
 
         # Generate tokens
-        access_token = create_access_token(identity=email)
-        refresh_token = create_refresh_token(identity=email)
+        access_token = create_access_token(identity=email, expires_delta=timedelta(days=1))
+        refresh_token = create_refresh_token(identity=email, expires_delta=timedelta(days=30))
         user_data = user.to_dict()
     
-        if not user.email_verify:
+        if not user.email_verify or user.email_verify == 0:
             return jsonify({
-                "msg": "Please verify your email first",
+                "message": "Please verify your email first",
                 "status": 0,
                 "email_verify": False,
-            }), 200
+            }), 400
 
         return jsonify({
-            "msg": "Sign in successful",
+            "message": "Sign in successful",
             "status": 1,
             "accessToken": access_token,
             "refreshToken": refresh_token,
