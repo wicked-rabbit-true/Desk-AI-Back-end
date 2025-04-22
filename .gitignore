@@ -1,5 +1,42 @@
-.env
-env/
-__pycache__
+# Compiled Python files
+__pycache__/
 *.pyc
-pycache
+*.pyo
+*.pyd
+
+# Virtual environments
+env/
+venv/
+.venv/
+ENV/
+.env/
+
+# Compiled output
+dist/
+tmp/
+out-tsc/
+bazel-out/
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Sensitive data
+.env
+*.env
+
+# Application specific
+uploads/
+static/
+media/
