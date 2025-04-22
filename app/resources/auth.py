@@ -114,7 +114,7 @@ class Auth:
         if not user:
             return jsonify({"msg": "Invalid token"}), 400
 
-        if user.token_created_at < datetime.utcnow() - timedelta(minutes=TOKEN_EXPIRATION_TIME):
+        if user.token_created_at < datetime.utcnow() - timedelta(minutes=int(TOKEN_EXPIRATION_TIME)):
             return jsonify({"msg": "Verification code expired"}), 400
 
         if user.verify_code != code:
@@ -198,7 +198,7 @@ class Auth:
         email = token_data.get('email')
         user = User.query.filter_by(email=email).first()
         
-        if user.token_created_at < datetime.utcnow() - timedelta(minutes=TOKEN_EXPIRATION_TIME):
+        if user.token_created_at < datetime.utcnow() - timedelta(minutes=int(TOKEN_EXPIRATION_TIME)):
             return jsonify({"msg": "Verification code expired"}), 400
         
         if user.check_password(new_password):
