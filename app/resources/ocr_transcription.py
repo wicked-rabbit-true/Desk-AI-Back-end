@@ -1,14 +1,11 @@
 import os
-import io
 import base64
 import re
 import json
-import fitz  # PyMuPDF
+import ast
 from openai import OpenAI
 from flask import jsonify
 from mistralai import Mistral
-from pdf2image import convert_from_bytes
-from PIL import Image
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'pdf', 'doc', 'docx'}
 MISTRAL_API_KEY = os.getenv('MISTRAL_API_KEY', "")
@@ -59,20 +56,18 @@ class OCR:
                 print("Final JSON parse failed:", e2)
                 return None
 
-    def parse_and_translate_mistral_with_gpt(self, mistral_markdown: str):
+    def parse_mistral_ocr_with_gpt(self, mistral_markdown: str):
         response = self.openai_client.chat.completions.create(
             model="gpt-4o",
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "You are a video scripting assistant.\n"
-                        "You will receive markdown content from OCR. It includes timestamps and descriptions of video segments.\n"
-                        "For each timestamped block, generate a clear natural-language description of what's happening.\n"
-                        "Then translate that description into Hebrew.\n\n"
+                        "You are a text generator assistant.\n"
+                        "You will receive markdown content from OCR, which includes timestamps, descriptions of video segments, and commentary.\n"
+                        "For each timestamped block, wrap the content in a JSON structure without changing any of the original content.\n"
                         "Return ONLY a valid JSON object like:\n"
-                        "Do not change any content so just keep as it is.\n"
-                        "{ \"transcriptions\": [ {\"time\": \"00:00:00\", \"originalText\": \"...\", \"translatedText\": \"...\"}, ... ] }\n"
+                        "{ \"transcriptions\": [ {\"time\": \"00:00:00\", \"originalText\": \"...\"}, ... ] }\n"
                         "Do NOT include markdown blocks like ```json. Use valid JSON only. No commentary."
                     )
                 },
@@ -84,7 +79,7 @@ class OCR:
         )
 
         raw = response.choices[0].message.content.strip()
-
+        
         parsed = self.safe_parse_json(raw)
 
         # Accept either a wrapped object or a direct array
@@ -97,6 +92,7 @@ class OCR:
             return []
 
     def process_with_mistral(self, file, filename):
+        
         base64_image = base64.b64encode(file.read()).decode('utf-8')
         mime_type = self.get_mime_type(filename)
 
@@ -112,88 +108,17 @@ class OCR:
                 document={"type": "image_url", "image_url": f"data:{mime_type};base64,{base64_image}"}
             )
 
+        print("ocr_response", ocr_response)
+
         mistral_markdown = "\n".join(page.markdown for page in ocr_response.pages)
-        final_transcriptions = self.parse_and_translate_mistral_with_gpt(mistral_markdown)
+        final_transcriptions = self.parse_mistral_ocr_with_gpt(mistral_markdown)
         return final_transcriptions
 
-    def convert_pdf_to_images(self, pdf_bytes, mime_type):
-        images = []
-        if mime_type == "application/pdf":
-            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        elif mime_type == "application/msword":
-            doc = fitz.open(stream=pdf_bytes, filetype="doc")
-
-        for page_index in range(len(doc)):
-            page = doc.load_page(page_index)
-            pix = page.get_pixmap(dpi=300)
-            img = Image.open(io.BytesIO(pix.tobytes("png")))
-            images.append(img)
-
-        return images
-
-    def process_with_gpt(self, file, filename):
-        mime_type = self.get_mime_type(filename)
-        file_bytes = file.read()
-
-        if mime_type in ["application/pdf", "application/msword"]:
-            images = self.convert_pdf_to_images(file_bytes, mime_type)
-        else:
-            images = [Image.open(io.BytesIO(file_bytes))]
-
-        all_transcriptions = []
-        for image in images:
-            buffered = io.BytesIO()
-            image.save(buffered, format="PNG")
-            img_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
-
-            response = self.openai_client.chat.completions.create(
-                model="gpt-4o",
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "You are an expert video scene summarizer and translator.\n"
-                            "You will receive an image with timestamps and scene descriptions.\n"
-                            "Generate a clear description for each timestamp, and translate it into Hebrew.\n"
-                            "Output must be a raw JSON object like:\n"
-                            "Do not change any content so just keep as it is.\n"
-                            "{ \"transcriptions\": [ {\"time\": \"00:00:00\", \"originalText\": \"...\", \"translatedText\": \"...\"}, ... ] }\n"
-                            "Use valid JSON. Native Hebrew. No markdown like ```json. No extra formatting."
-                        )
-                    },
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/png;base64,{img_base64}"
-                                }
-                            }
-                        ]
-                    }
-                ]
-            )
-
-            raw = response.choices[0].message.content.strip()
-
-            parsed_json = self.safe_parse_json(raw)
-
-            if isinstance(parsed_json, dict) and "transcriptions" in parsed_json:
-                all_transcriptions.extend(parsed_json["transcriptions"])
-            elif isinstance(parsed_json, list):
-                all_transcriptions.extend(parsed_json)
-            else:
-                print("GPT response did not contain valid transcription format.")
-
-        return all_transcriptions
-
-    def translate_image(self, request):
+    def transcribe(self, request):
         if 'file' not in request.files:
             return jsonify({'error': 'No file provided'}), 400
 
         file = request.files['file']
-        translator = request.form.get('translator', 'gpt')
 
         if file.filename == '':
             return jsonify({'error': 'No file selected'}), 400
@@ -201,9 +126,58 @@ class OCR:
         if not self.allowed_file(file.filename):
             return jsonify({'error': 'File type not allowed'}), 400
 
-        if translator == 'mistral':
-            transcriptions = self.process_with_mistral(file, file.filename)
-        else:
-            transcriptions = self.process_with_gpt(file, file.filename)
+        transcriptions = self.process_with_mistral(file, file.filename)
 
         return jsonify({'transcriptions': transcriptions})
+
+    def translate_with_gpt(self, transcriptions, model):
+        
+        if not isinstance(transcriptions, str):
+            transcriptions_str = json.dumps(transcriptions, ensure_ascii=False)
+        else:
+            transcriptions_str = transcriptions
+    
+        response = self.openai_client.chat.completions.create(
+            model=model,
+            messages=[
+                {
+                    "role": "system", 
+                    "content":  "You are a helpful translator. The following input is a JSON array where each object contains keys 'time', 'originalText'"
+                                "Translate the 'originalText' field of each object into hebrew while keeping the other keys intact and add translatedText key with the translated text. "
+                                "Output only a valid JSON array with these objects, using native characters, do not escape unicode, and no additional commentary."
+                                 "Return ONLY a valid JSON object like:\n"
+                                "{ \"transcriptions\": [ {\"time\": \"00:00:00\", \"originalText\": \"...\", \"translatedText\": \"...\"}, ... ] }\n"
+                                "Do NOT include markdown blocks like ```json. Use valid JSON only. No commentary."
+                },
+                {
+                    "role": "user", 
+                    "content": transcriptions_str
+                }
+            ]
+        )
+
+        raw = response.choices[0].message.content.strip()
+        print("translated transcription", raw)
+        
+        parsed = self.safe_parse_json(raw)
+
+        # Accept either a wrapped object or a direct array
+        if isinstance(parsed, dict) and "transcriptions" in parsed:
+            return parsed["transcriptions"]
+        elif isinstance(parsed, list):
+            return parsed
+        else:
+            print("Failed to extract valid 'transcriptions' key.")
+            return []
+
+    def translate(self, request):
+        data = request.get_json(silent=True) or {}
+        transcriptions = data.get("transcriptions")
+        model = data.get("model")
+        
+        if 'transcriptions' not in data:
+            return jsonify({'error': 'No transcriptions provided'}), 400
+
+        translated_transcriptions = self.translate_with_gpt(transcriptions, model)
+
+        return jsonify({'transcriptions': translated_transcriptions})
