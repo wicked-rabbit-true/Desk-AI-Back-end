@@ -39,12 +39,13 @@ class ChatAssistant:
         thread = self.client.beta.threads.create()
         return thread.id
 
-    def summarize_transcription(self, conversation_text):
+    def summarize_transcription(self, conversation_text, language):
         """Generates a summary from a transcription JSON."""
 
         prompt = f"""
         Below is a conversation transcript.
-        Summarize it in a short paragraph.
+        Summarize it in a short paragraph in {language} language.
+        Language: {language}
 
         Conversation:
         {conversation_text}
@@ -57,12 +58,13 @@ class ChatAssistant:
         )
         return response.choices[0].message.content
 
-    def extract_key_points(self, conversation_text):
+    def extract_key_points(self, conversation_text, language):
         """Extracts key points from a transcription JSON."""
 
         prompt = f"""
         Below is a conversation transcript.
-        Extract only key discussion points.
+        Extract only key discussion points in {language} language.
+        Language: {language}
 
         Conversation:
         {conversation_text}

@@ -222,8 +222,8 @@ class Transcriber:
                 segment["speaker"] = random.randint(1, int(speakers))
         
         conversation_text = result.get("text", "")
-        summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text)
-        key_points_future = self.executor.submit(self.chat_assistant.extract_key_points, conversation_text)
+        summarize_future = self.executor.submit(self.chat_assistant.summarize_transcription, conversation_text, language)
+        key_points_future = self.executor.submit(self.chat_assistant.extract_key_points, conversation_text, language)
 
         summarize_result = summarize_future.result()
         key_points_result = key_points_future.result()
