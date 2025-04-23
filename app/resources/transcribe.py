@@ -74,16 +74,17 @@ class Transcriber:
 
             # Make sure file is fully closed before deletion
             response = send_file(downloaded_file, as_attachment=True)
+            print("downloaded file", response)
 
-            @after_this_request
-            def remove_file(response):
-                try:
-                    if os.path.exists(downloaded_file):
-                        os.remove(downloaded_file)
-                        print(f"Deleted file: {downloaded_file}")
-                except Exception as e:
-                    print(f"Error deleting file: {e}")
-                return response
+            # @after_this_request
+            # def remove_file(response):
+            #     try:
+            #         if os.path.exists(downloaded_file):
+            #             os.remove(downloaded_file)
+            #             print(f"Deleted file: {downloaded_file}")
+            #     except Exception as e:
+            #         print(f"Error deleting file: {e}")
+            #     return response
 
             return response  # Send the file
 
