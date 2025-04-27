@@ -3,7 +3,7 @@ from werkzeug.utils import secure_filename
 import os
 import uuid
 
-ALLOWED_EXTENSIONS = {'mp3', 'mp4', 'avi'}
+ALLOWED_EXTENSIONS = {'mp3', 'mp4', 'avi', 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
 
 def allowed_file(filename: str) -> bool:
     """Check if the file has one of the allowed extensions."""
