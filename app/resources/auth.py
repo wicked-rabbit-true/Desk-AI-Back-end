@@ -1,7 +1,7 @@
 from flask import jsonify
 from flask_jwt_extended import create_access_token, create_refresh_token, get_jwt_identity
 from app.services.email_service import generate_verification_code, send_verification_email, send_reset_email
-from app.models.user import User
+from app.models.user import UserModel
 from app.extensions import db
 from datetime import timedelta, datetime
 from app.services.token_service import validate_token
@@ -25,7 +25,7 @@ class Auth:
                 "status": 0,
             }), 400
 
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
         
         if not user:
             return jsonify({
@@ -70,20 +70,19 @@ class Auth:
         if not email or not password:
             return jsonify({"msg": "Email and password are required", "status": 0}), 400
 
-        if User.query.filter_by(email=email).first():
+        if UserModel.query.filter_by(email=email).first():
             return jsonify({"msg": "User already exists", "status": 0}), 400
 
         # Generate email verification code
         email_verification_code = generate_verification_code()
 
         # Create and store the new user
-        user = User(
+        user = UserModel(
             email=email, 
             password=password, 
             first_name=first_name, 
             last_name=last_name,
             verify_code=email_verification_code,
-            token_created_at=datetime.utcnow()
         )
         
         # Send verification email
@@ -109,7 +108,7 @@ class Auth:
             return jsonify({"msg": "Invalid token"}), 400
 
         email = token_data.get('email')
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
 
         if not user:
             return jsonify({"msg": "Invalid token"}), 400
@@ -138,7 +137,7 @@ class Auth:
         token_data = validate_token(token)
         email = token_data.get('email')
 
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
 
         if not user:
             return jsonify({"msg": "User not found"}), 404
@@ -166,7 +165,7 @@ class Auth:
         if not email:
             return jsonify({"msg": "Email is required"}), 400
         
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
         if not user:
             return jsonify({"msg": "User not found"}), 404  
         
@@ -196,7 +195,7 @@ class Auth:
             return jsonify({"msg": "Invalid token"}), 400
         
         email = token_data.get('email')
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
         
         if user.token_created_at < datetime.utcnow() - timedelta(minutes=int(TOKEN_EXPIRATION_TIME)):
             return jsonify({"msg": "Verification code expired"}), 400
@@ -214,7 +213,7 @@ class Auth:
     
     def get_current_user(self, request):
         email = get_jwt_identity()
-        user = User.query.filter_by(email=email).first()
+        user = UserModel.query.filter_by(email=email).first()
         if not user:
             return jsonify({"msg": "User not found"}), 404
         return jsonify({"user": user.to_dict()}), 200

@@ -3,7 +3,6 @@ import os
 from flask import jsonify
 from pathlib import Path
 
-
 class GoogleOCR:
 
     def __init__(self):
