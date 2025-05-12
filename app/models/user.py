@@ -70,15 +70,15 @@ class UserModel(db.Model):
             "email": self.email,
             "firstName": self.first_name,
             "lastName": self.last_name,
-            "phoneNumber": self.phone_number,
-            "countryCode": self.country,
+            "phone_number": self.phone_number,
+            "country": self.country,
             "region": self.region,
             "city": self.city,
             "address": self.address,
-            "postalCode": self.postal_code,
+            "postal_code": self.postal_code,
             "avatarUrl": self.avatar_url,
             "role": self.role,
             "status": self.status,
-            "emailVerify": self.email_verify,
-            "phoneVerify": self.phone_verify
+            "email_verify": self.email_verify,
+            "phone_verify": self.phone_verify
         }
