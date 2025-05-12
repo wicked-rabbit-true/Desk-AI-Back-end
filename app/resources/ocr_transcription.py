@@ -8,8 +8,8 @@ from mistralai import Mistral
 import concurrent.futures
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'pdf', 'doc', 'docx'}
-MISTRAL_API_KEY = os.getenv('MISTRAL_API_KEY', "feh581pdBOsp4gUvTaMjXcdpgo1aQkIf")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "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")
+MISTRAL_API_KEY = os.getenv('MISTRAL_API_KEY', "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 
 class OCR:
     def __init__(self):
