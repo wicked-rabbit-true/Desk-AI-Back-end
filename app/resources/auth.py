@@ -120,6 +120,7 @@ class Auth:
             return jsonify({"msg": "Invalid verification code"}), 400
 
         user.email_verify = 1
+        user.status = "active"
         user.verify_code = None
         db.session.commit()
 

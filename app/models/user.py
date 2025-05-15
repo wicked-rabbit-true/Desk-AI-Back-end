@@ -18,7 +18,7 @@ class UserModel(db.Model):
     postal_code = db.Column(db.String(20))
     avatar_url = db.Column(db.String(255))
     role = db.Column(db.String(20), default="customer")
-    status = db.Column(db.String(20), default="active")
+    status = db.Column(db.String(20), default="pending")
     verify_code = db.Column(db.String(255), default="")
     email_verify = db.Column(db.Integer, default=0)
     phone_verify = db.Column(db.Integer, default=0)
@@ -37,7 +37,7 @@ class UserModel(db.Model):
                  address="", 
                  postal_code="", 
                  avatar_url="", 
-                 status="active",
+                 status="pending",
                  verify_code = "",
                  email_verify = 0
         ):
