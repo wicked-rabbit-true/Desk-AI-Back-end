@@ -2,6 +2,7 @@ from flask import jsonify
 from werkzeug.utils import secure_filename
 import os
 import uuid
+from unidecode import unidecode
 
 ALLOWED_EXTENSIONS = {'mp3', 'mp4', 'avi', 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
 
@@ -12,7 +13,6 @@ def allowed_file(filename: str) -> bool:
 def upload_file(request):
     uploads_dir = os.path.join(os.getcwd(), "uploads")
     
-    # Check if the request contains the file part
     if 'file' not in request.files:
         return jsonify({'message': 'No file part in the request'}), 400
     
@@ -24,9 +24,12 @@ def upload_file(request):
         return jsonify({'message': 'No file selected'}), 400
     
     if file and allowed_file(file_name):
-        # Use secure_filename to sanitize the original filename
-        secure_name = secure_filename(file_name)
-        # Create a unique filename using UUID and the original extension
+        # Transliterate the filename to ASCII
+        ascii_filename = unidecode(file_name)
+        secure_name = secure_filename(ascii_filename)
+        
+        if '.' not in secure_name:
+            return jsonify({'message': 'Invalid file name or missing extension'}), 400
         file_extension = secure_name.rsplit('.', 1)[1].lower()
         uu_id = uuid.uuid4().hex
         new_file_name = f"{uu_id}.{file_extension}"
