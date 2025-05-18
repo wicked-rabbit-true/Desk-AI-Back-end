@@ -44,12 +44,12 @@ class Auth:
         refresh_token = create_refresh_token(identity=email, expires_delta=timedelta(days=30))
         user_data = user.to_dict()
     
-        if not user.email_verify or user.email_verify == 0:
-            return jsonify({
-                "message": "Please verify your email first",
-                "status": 0,
-                "email_verify": False,
-            }), 400
+        # if not user.email_verify or user.email_verify == 0:
+        #     return jsonify({
+        #         "message": "Please verify your email first",
+        #         "status": 0,
+        #         "email_verify": False,
+        #     }), 400
 
         return jsonify({
             "message": "Sign in successful",
@@ -86,8 +86,8 @@ class Auth:
         )
         
         # Send verification email
-        if not send_verification_email(email, email_verification_code):
-            return jsonify({"msg": "Failed to send verification email", "status": 0}), 500
+        # if not send_verification_email(email, email_verification_code):
+        #     return jsonify({"msg": "Failed to send verification email", "status": 0}), 500
 
         db.session.add(user)
         db.session.commit()
