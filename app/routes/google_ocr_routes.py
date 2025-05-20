@@ -19,4 +19,4 @@ def create_cleaned_ocr_text():
 @google_ocr_bp.route('/upload_file', methods=['POST'])
 @jwt_required()
 def upload():
-    return upload_file(request)
+    return google_ocr.upload(request)

@@ -4,27 +4,20 @@ import os
 import uuid
 from unidecode import unidecode
 
-ALLOWED_EXTENSIONS = {'mp3', 'mp4', 'avi', 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
-
-def allowed_file(filename: str) -> bool:
+def allowed_file(filename: str, allowed_extensions: list[str]) -> bool:
     """Check if the file has one of the allowed extensions."""
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in allowed_extensions
 
-def upload_file(request):
-    uploads_dir = os.path.join(os.getcwd(), "uploads")
+def upload_file(uploads_dir, file, allowed_extensions: list[str]):
     
-    if 'file' not in request.files:
-        return jsonify({'message': 'No file part in the request'}), 400
-    
-    file = request.files.get('file')
     file_name = file.filename
     
     # Check if a file was selected
     if file_name == '':
         return jsonify({'message': 'No file selected'}), 400
     
-    if file and allowed_file(file_name):
-        # Transliterate the filename to ASCII
+    if file and allowed_file(file_name, allowed_extensions):
+
         ascii_filename = unidecode(file_name)
         secure_name = secure_filename(ascii_filename)
         

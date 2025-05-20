@@ -30,4 +30,4 @@ def chat_assistant():
 
 @transcribe_bp.route('/upload_file', methods=['POST'])
 def upload():
-    return upload_file(request)
+    return transcriber_resource.upload(request)

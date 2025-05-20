@@ -10,10 +10,12 @@ from utils.download_best import Download
 from app.resources.chat_assistant import ChatAssistant
 from utils.format_datetime import current_date_time
 from concurrent.futures import ThreadPoolExecutor
+from utils.upload import upload_file
 
 # Load environment variables
 GROQ_API_KEY = os.getenv('GROQ_API_KEY', '')
 GROQ_BASE_URL = os.getenv('GROQ_BASE_URL', '')
+ALLOWED_EXTENSIONS = {'mp3', 'mp4', 'avi', 'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico'}
 
 class Transcriber:
     
@@ -183,13 +185,26 @@ class Transcriber:
         self.store_transcription(uu_id, file_name, segments)
         return jsonify({"status": "success"})
     
+    def upload(self, request):
+        """Uploads a file to the server."""
+        file = request.files.get('file')
+        if not file:
+            return jsonify({"error": "No file provided"}), 400
+        
+        uploads_dir = os.path.join(os.getcwd(), "uploads/audio_transcription")
+
+        if not os.path.exists(uploads_dir):
+            os.makedirs(uploads_dir)
+        
+        return upload_file(uploads_dir, file, ALLOWED_EXTENSIONS)
+
     def transcribe_audio(self, request):
         """Handles the audio transcription endpoint and concurrently runs post-processing tasks."""
         
         data = request.get_json(silent=True) or {}
         file_name = data.get("file_name")
         changed_file_name = data.get("changed_file_name")
-        uploads_dir = os.path.join(os.getcwd(), "uploads")
+        uploads_dir = os.path.join(os.getcwd(), "uploads/audio_transcription")
         file_path = os.path.join(uploads_dir, changed_file_name)
         
         try:
@@ -202,16 +217,12 @@ class Transcriber:
         language = data.get("lang")
         speakers = data.get("speakers")
         
-        print("start processing audio")
-        
         result = self.process_audio(
             audio_content=audio_content,
             model='whisper-large-v3',
             language=language
         )
 
-        print("end processing audio")
-        
         if "error" in result:
             return jsonify(result), 500
         
