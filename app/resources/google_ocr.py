@@ -1,37 +1,37 @@
 import os
-import json
-import re
-from flask import jsonify
 from pathlib import Path
-from utils.upload import upload_file
-from google.cloud import vision
-from google.cloud import storage
+from flask import jsonify, Request
+from google.cloud import vision, storage
 from google.oauth2 import service_account
 from google.auth.exceptions import DefaultCredentialsError
 from openai import OpenAI
+from utils.upload import upload_file
+import fitz  # PyMuPDF
+import io
+import time
+import json
 
 ALLOWED_EXTENSIONS = {'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+if not OPENAI_API_KEY:
+    raise Exception("OPENAI_API_KEY environment variable is not set")
 
 class GoogleOCR:
     def __init__(self):
         try:
-            # First try to use service account credentials
-            credentials_path = os.getenv('GOOGLE_APPLICATION_CREDENTIALS', '')
+            credentials_path = os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
             if credentials_path and os.path.exists(credentials_path):
                 credentials = service_account.Credentials.from_service_account_file(credentials_path)
                 self.client = vision.ImageAnnotatorClient(credentials=credentials)
                 self.storage_client = storage.Client(credentials=credentials)
             else:
-                # If no service account file, try to use application default credentials
                 self.client = vision.ImageAnnotatorClient()
                 self.storage_client = storage.Client()
             
-            # Initialize OpenAI client
-            if not OPENAI_API_KEY:
-                raise Exception("OPENAI_API_KEY environment variable is not set")
             self.open_ai_client = OpenAI(api_key=OPENAI_API_KEY)
-                
+            self.bucket_name = os.getenv('GOOGLE_CLOUD_STORAGE_BUCKET')
+            self.bucket = self.storage_client.get_bucket(self.bucket_name)
+
         except DefaultCredentialsError:
             raise Exception(
                 "Google Cloud credentials not found. Please set up credentials by either:\n"
@@ -39,75 +39,82 @@ class GoogleOCR:
                 "2. Running 'gcloud auth application-default login' to set up application default credentials"
             )
 
-    def process_file(self, request):
+    @staticmethod
+    def allowed_file(filename: str) -> bool:
+        return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+    def process_file(self, request: Request):
+        data = request.get_json(silent=True) or {}
+        changed_file_name = data.get("changed_file_name")
+
+        if not changed_file_name or not self.allowed_file(changed_file_name):
+            return jsonify({"error": "Invalid or missing file name or unsupported file extension"}), 400
+
+        uploads_dir = os.path.join(os.getcwd(), "uploads/google_ocr")
+        local_path = Path(uploads_dir) / changed_file_name
+        
+        if not local_path.exists():
+            return jsonify({"error": f"File {changed_file_name} does not exist"}), 400
+
+        ext = local_path.suffix.lower()
+        if ext in ['.pdf', '.tiff', '.tif', '.doc', '.docx']:
+            return self._process_document(local_path)
+        else:
+            return self._process_image(local_path)
+
+    def _process_image(self, local_path: Path):
         try:
-            data = request.get_json(silent=True) or {}
-            file_name = data.get("file_name")
-            changed_file_name = data.get("changed_file_name")
-            
-            uploads_dir = os.path.join(os.getcwd(), "uploads/google_ocr")
-            local_path = Path(os.path.join(uploads_dir, changed_file_name))
-            
-            if not local_path.exists():
-                return jsonify({"error": f"File {changed_file_name} does not exist"}), 400
+            with local_path.open("rb") as f:
+                content = f.read()
 
-            # Check if file is PDF or TIFF
-            file_extension = changed_file_name.lower().split('.')[-1]
-            if file_extension in ['pdf', 'tiff', 'tif', 'doc', 'docx']:
-                return self._process_document(local_path)
-            else:
-                return self._process_image(local_path)
+            image = vision.Image(content=content)
+            response = self.client.text_detection(image=image)
 
+            if response.error.message:
+                return jsonify({"error": f"Google Vision API error: {response.error.message}"}), 500
+
+            texts = response.text_annotations
+            if not texts:
+                return jsonify({"error": "No text detected in the image"}), 400
+
+            ocr_text = texts[0].description
+            if not ocr_text:
+                return jsonify({"error": "OCR service returned empty text"}), 500
+
+            return jsonify({"original_ocr_text": ocr_text}), 200
         except Exception as e:
-            return jsonify({"error": f"OCR request failed: {str(e)}"}), 500
+            return jsonify({"error": f"Failed to process image: {str(e)}"}), 500
 
-    def _process_image(self, local_path):
-        """Process image files using standard text detection"""
-        with local_path.open("rb") as f:
-            content = f.read()
-
-        image = vision.Image(content=content)
-        response = self.client.text_detection(image=image)
-        texts = response.text_annotations
-
-        if not texts:
-            return jsonify({"error": "No text detected in the image"}), 400
-
-        ocr_text = texts[0].description
-        if not ocr_text:
-            return jsonify({"error": "OCR service returned empty text"}), 500
-
-        return jsonify({"original_ocr_text": ocr_text}), 200
-
-    def _process_document(self, local_path):
-        """Process PDF/TIFF files using async batch annotation"""
+    def _process_document(self, local_path: Path):
         try:
 
-            # Get bucket name from environment variable or use default
-            bucket_name = os.getenv('GOOGLE_CLOUD_STORAGE_BUCKET', 'ocr-upload-jerusalem-post')
-
-            bucket = self.storage_client.get_bucket(bucket_name)
+            print("start uploading file to bucket")
 
             # Upload file to GCS
-            blob = bucket.blob(f"ocr_input/{local_path.name}")
+            blob = self.bucket.blob(f"ocr_input/{local_path.name}")
             blob.upload_from_filename(str(local_path))
+            
+            print("finished uploading")
 
             # Set up the async request
-            gcs_source_uri = f"gs://{bucket_name}/ocr_input/{local_path.name}"
-            gcs_destination_uri = f"gs://{bucket_name}/ocr_output/{local_path.name}"
+            gcs_source_uri = f"gs://{self.bucket_name}/ocr_input/{local_path.name}"
+            gcs_destination_uri = f"gs://{self.bucket_name}/ocr_output/{local_path.name}"
 
             # Configure the request
             feature = vision.Feature(type_=vision.Feature.Type.DOCUMENT_TEXT_DETECTION)
             gcs_source = vision.GcsSource(uri=gcs_source_uri)
+            
             input_config = vision.InputConfig(
                 gcs_source=gcs_source,
-                mime_type="application/pdf" if local_path.suffix.lower() == '.pdf' else "image/tiff"
+                mime_type="application/pdf"
             )
+
+            print("finished setting up the request")
 
             gcs_destination = vision.GcsDestination(uri=gcs_destination_uri)
             output_config = vision.OutputConfig(
                 gcs_destination=gcs_destination,
-                batch_size=2
+                batch_size=10
             )
 
             async_request = vision.AsyncAnnotateFileRequest(
@@ -118,28 +125,30 @@ class GoogleOCR:
 
             # Make the async request
             operation = self.client.async_batch_annotate_files(requests=[async_request])
-            print("Waiting for the operation to finish.")
-            operation.result(timeout=420)
+            
+            print("waiting for finishing operation")
+            
+            # Wait for completion
+            start_time = time.time()
+            while not operation.done():
+                if time.time() - start_time > 180:  # 3 minutes timeout
+                    raise Exception("OCR operation timed out")
+                time.sleep(2)
 
-            # Process the results
+            # Get output files
             prefix = f"ocr_output/{local_path.name}"
-            blob_list = [
-                blob for blob in list(bucket.list_blobs(prefix=prefix))
-                if not blob.name.endswith("/")
-            ]
+            blob_list = [blob for blob in list(self.bucket.list_blobs(prefix=prefix)) if not blob.name.endswith("/")]
 
-            if not blob_list:
-                return jsonify({"error": "No output files generated"}), 500
-
-            # Combine text from all output files
+            # Extract text from all output files
             full_text = ""
             for output_blob in blob_list:
                 json_string = output_blob.download_as_bytes().decode("utf-8")
                 response = json.loads(json_string)
-                
                 for page_response in response["responses"]:
                     if "fullTextAnnotation" in page_response:
                         full_text += page_response["fullTextAnnotation"]["text"] + "\n"
+
+            print("waiting for getting full_text")
 
             # Clean up GCS files
             blob.delete()
@@ -152,77 +161,66 @@ class GoogleOCR:
             return jsonify({"original_ocr_text": full_text}), 200
 
         except Exception as e:
-            return jsonify({"error": f"Document processing failed: {str(e)}"}), 500
+            return jsonify({"error": f"Failed to process document: {str(e)}"}), 500
 
-    def upload(self, request):
-        """Uploads a file to the server."""
+    def upload(self, request: Request):
         file = request.files.get('file')
         if not file:
             return jsonify({"error": "No file provided"}), 400
-        
-        uploads_dir = os.path.join(os.getcwd(), "uploads/google_ocr")
 
-        if not os.path.exists(uploads_dir):
-            os.makedirs(uploads_dir)
+        if not self.allowed_file(file.filename):
+            return jsonify({"error": "File type not allowed"}), 400
+
+        uploads_dir = os.path.join(os.getcwd(), "uploads/google_ocr")
+        os.makedirs(uploads_dir, exist_ok=True)
         
         return upload_file(uploads_dir, file, ALLOWED_EXTENSIONS)
 
-    def create_cleaned_ocr_text(self, request):
+    def create_cleaned_ocr_text(self, request: Request):
         data = request.get_json(silent=True) or {}
         ocr_raw_text = data.get("original_ocr_text")
 
         if not ocr_raw_text:
             return jsonify({"error": "No OCR text provided"}), 400
 
-        prompt = """You are a Hebrew-language document formatter for the statutory publications department of a newspaper.
-                    Your job is to take raw OCR output from legal or government notices and return a clean, well-formatted body of text in Hebrew — ready for publication in a legal print layout.
+        prompt = f"""You are a Hebrew document formatter. Format text exactly as provided, changing only formatting.
+                    Format this Hebrew legal document for publication. DO NOT change any wording, only format.
+                    Rules:
+                    1. Keep original text exactly as is
+                    2. Format:
+                    - Titles at top
+                    - Horizontal line after title
+                    - Headers on new lines with ** (e.g., **מטרת התכנית:**)
+                    - Sub-headers on new lines
+                    - Empty lines between sections
+                    - Bold names in signature block with **
+                    - Remove timestamps, metadata, page numbers
+                    - Fix obvious OCR errors only
+                    - Hebrew text only
+                    - No HTML/markdown except **
 
-                    ❗ VERY IMPORTANT: The text you receive is legally approved by the client.  
-                    DO NOT, under any circumstances, rewrite, rephrase, adjust, or change the wording.  
-                    Return the text as-is, with formatting only.
+                    Text to format:
+                    {ocr_raw_text}"""
 
-                    Instructions:
-                    - Preserve multi-line titles at the top
-                    - Insert a horizontal line (----------------------) beneath the title section
-                    - Place section headers (e.g., מטרת התכנית:) on their own line, surrounded with double asterisks: *מטרת התכנית:*
-                    - Sub-headers (e.g., מחוז: דרום) should appear on their own lines as well
-                    - Use empty lines between logical sections
-                    - Use ** to bold names and titles in the signature block (e.g., **נתן אלנתן**)
-                    - If the signatory name and title appear, bold them exactly as written.  
-                    If no signature is found, do not insert anything. Do not guess or complete.
-                    - Include legal footnotes only if they appear in the OCR input
-                    - Do not include any line such as "סרוק לצפייה במסמכים" or barcode instructions unless they are explicitly found in the input
-                    - Remove all noise: timestamps, email metadata, scanner markers, page numbers, file names
-                    - Fix only obvious OCR character issues (e.g., "תמיימ" → "תמ\"מ"), and only when certain
-                    - Restore logical order if elements (like date or footer) appear in the wrong position
+        try:
+            estimated_tokens = len(ocr_raw_text) // 4
+            max_tokens = min(estimated_tokens * 2, 2000)
+            
+            response = self.open_ai_client.chat.completions.create(
+                model="gpt-3.5-turbo",
+                messages=[
+                    {"role": "assistant", "content": prompt}
+                ],
+                temperature=0.1,
+                max_tokens=max_tokens,
+                timeout=30
+            )
 
-                    Formatting:
-                    * Hebrew only  
-                    * Use double asterisks (**) only for section titles and names  
-                    * Do not bold regular body content  
-                    * No HTML or markdown beyond **  
-                    * Do not include notes, summaries, or explanations
+            clean_text = response.choices[0].message.content.strip()
 
-                    Raw OCR text to format:
-                    {ocr_raw_text}
+            if not clean_text:
+                return jsonify({"error": "Failed to generate cleaned text"}), 500
 
-                    Please format the text according to the instructions above. Return only the formatted text, with no additional explanations or notes.""".format(ocr_raw_text=ocr_raw_text)
-
-        response = self.open_ai_client.chat.completions.create(
-            model="gpt-4",
-            messages=[
-                {"role": "system", "content": "You are a professional Hebrew document formatter specializing in legal notices."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.3,
-            max_tokens=4000
-        )
-
-        clean_text = response.choices[0].message.content.strip()
-
-        if not clean_text:
-            return jsonify({"error": "Failed to generate cleaned text"}), 500
-
-        return jsonify({"cleaned_ocr_text": clean_text}), 200
-
-       
+            return jsonify({"cleaned_ocr_text": clean_text}), 200
+        except Exception as e:
+            return jsonify({"error": f"OpenAI API error: {str(e)}"}), 500

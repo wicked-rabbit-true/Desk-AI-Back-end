@@ -15,8 +15,16 @@ class VideoTranscription:
         # Ensure API key is set
         self.client = OpenAI(api_key=OPENAI_API_KEY)
 
-    def transcribe_video(self, video_url):
+    def transcribe_video(self, request):
         """Transcribes a video using OpenAI's Whisper API."""
+
+        data = request.get_json(silent=True) or {}
+        file_name = data.get("file_name")
+        changed_file_name = data.get("changed_file_name")
+        uploads_dir = os.path.join(os.getcwd(), "uploads/audio_transcription")
+        file_path = os.path.join(uploads_dir, changed_file_name)
+
+        return jsonify({ "result", "success"})
 
     def translate_video(self, video):
         """Translates a video using OpenAI's Whisper API."""

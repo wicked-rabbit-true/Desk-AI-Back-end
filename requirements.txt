@@ -30,3 +30,5 @@ tools
 mistralai
 pdf2image
 google-cloud-vision>=3.4.4
+google-cloud
+google-cloud-storage
