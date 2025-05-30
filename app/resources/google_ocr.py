@@ -10,16 +10,19 @@ import fitz  # PyMuPDF
 import io
 import time
 import json
+import mimetypes
+from concurrent.futures import ThreadPoolExecutor
+from typing import List, Dict, Any
 
 ALLOWED_EXTENSIONS = {'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 if not OPENAI_API_KEY:
     raise Exception("OPENAI_API_KEY environment variable is not set")
 
 class GoogleOCR:
     def __init__(self):
         try:
-            credentials_path = os.getenv('GOOGLE_APPLICATION_CREDENTIALS')
+            credentials_path = os.getenv('GOOGLE_APPLICATION_CREDENTIALS', "")
             if credentials_path and os.path.exists(credentials_path):
                 credentials = service_account.Credentials.from_service_account_file(credentials_path)
                 self.client = vision.ImageAnnotatorClient(credentials=credentials)
@@ -29,7 +32,7 @@ class GoogleOCR:
                 self.storage_client = storage.Client()
             
             self.open_ai_client = OpenAI(api_key=OPENAI_API_KEY)
-            self.bucket_name = os.getenv('GOOGLE_CLOUD_STORAGE_BUCKET')
+            self.bucket_name = os.getenv('GOOGLE_CLOUD_STORAGE_BUCKET', "")
             self.bucket = self.storage_client.get_bucket(self.bucket_name)
 
         except DefaultCredentialsError:
@@ -85,36 +88,73 @@ class GoogleOCR:
         except Exception as e:
             return jsonify({"error": f"Failed to process image: {str(e)}"}), 500
 
-    def _process_document(self, local_path: Path):
+    def _get_mime_type(self, file_path: Path) -> str:
+        """Get the MIME type based on file extension."""
+        mime_type, _ = mimetypes.guess_type(str(file_path))
+        if not mime_type:
+            if file_path.suffix.lower() in ['.doc', '.docx']:
+                return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            return 'application/octet-stream'
+        return mime_type
+
+    def _process_output_files(self, blob_list: List[storage.Blob]) -> str:
+        """Process output files in parallel."""
+        full_text = []
+        
+        def process_blob(blob: storage.Blob) -> str:
+            try:
+                json_string = blob.download_as_bytes().decode("utf-8")
+                response = json.loads(json_string)
+                page_texts = []
+                for page_response in response["responses"]:
+                    if "fullTextAnnotation" in page_response:
+                        page_texts.append(page_response["fullTextAnnotation"]["text"])
+                return "\n".join(page_texts)
+            except Exception as e:
+                print(f"Error processing blob {blob.name}: {str(e)}")
+                return ""
+
+        with ThreadPoolExecutor(max_workers=min(10, len(blob_list))) as executor:
+            results = list(executor.map(process_blob, blob_list))
+            full_text.extend(filter(None, results))
+
+        return "\n".join(full_text)
+
+    def _cleanup_resources(self, input_blob: storage.Blob, output_blobs: List[storage.Blob]):
+        """Clean up GCS resources."""
         try:
+            input_blob.delete()
+            for blob in output_blobs:
+                blob.delete()
+        except Exception as e:
+            print(f"Error during cleanup: {str(e)}")
 
-            print("start uploading file to bucket")
-
+    def _process_document(self, local_path: Path):
+        input_blob = None
+        output_blobs = []
+        
+        try:
             # Upload file to GCS
-            blob = self.bucket.blob(f"ocr_input/{local_path.name}")
-            blob.upload_from_filename(str(local_path))
-            
-            print("finished uploading")
+            input_blob = self.bucket.blob(f"ocr_input/{local_path.name}")
+            input_blob.upload_from_filename(str(local_path))
 
             # Set up the async request
             gcs_source_uri = f"gs://{self.bucket_name}/ocr_input/{local_path.name}"
             gcs_destination_uri = f"gs://{self.bucket_name}/ocr_output/{local_path.name}"
 
-            # Configure the request
+            # Configure the request with optimized batch size
             feature = vision.Feature(type_=vision.Feature.Type.DOCUMENT_TEXT_DETECTION)
             gcs_source = vision.GcsSource(uri=gcs_source_uri)
             
             input_config = vision.InputConfig(
                 gcs_source=gcs_source,
-                mime_type="application/pdf"
+                mime_type=self._get_mime_type(local_path)
             )
-
-            print("finished setting up the request")
 
             gcs_destination = vision.GcsDestination(uri=gcs_destination_uri)
             output_config = vision.OutputConfig(
                 gcs_destination=gcs_destination,
-                batch_size=10
+                batch_size=20  # Increased batch size for better performance
             )
 
             async_request = vision.AsyncAnnotateFileRequest(
@@ -126,34 +166,27 @@ class GoogleOCR:
             # Make the async request
             operation = self.client.async_batch_annotate_files(requests=[async_request])
             
-            print("waiting for finishing operation")
-            
-            # Wait for completion
+            # Optimized polling with exponential backoff
             start_time = time.time()
+            poll_interval = 1
+            max_poll_interval = 10
+            
             while not operation.done():
                 if time.time() - start_time > 180:  # 3 minutes timeout
                     raise Exception("OCR operation timed out")
-                time.sleep(2)
+                
+                time.sleep(poll_interval)
+                poll_interval = min(poll_interval * 1.5, max_poll_interval)
 
-            # Get output files
+            # Get and process output files
             prefix = f"ocr_output/{local_path.name}"
-            blob_list = [blob for blob in list(self.bucket.list_blobs(prefix=prefix)) if not blob.name.endswith("/")]
+            output_blobs = [blob for blob in list(self.bucket.list_blobs(prefix=prefix)) 
+                          if not blob.name.endswith("/")]
 
-            # Extract text from all output files
-            full_text = ""
-            for output_blob in blob_list:
-                json_string = output_blob.download_as_bytes().decode("utf-8")
-                response = json.loads(json_string)
-                for page_response in response["responses"]:
-                    if "fullTextAnnotation" in page_response:
-                        full_text += page_response["fullTextAnnotation"]["text"] + "\n"
+            if not output_blobs:
+                raise Exception("No output files generated")
 
-            print("waiting for getting full_text")
-
-            # Clean up GCS files
-            blob.delete()
-            for output_blob in blob_list:
-                output_blob.delete()
+            full_text = self._process_output_files(output_blobs)
 
             if not full_text:
                 return jsonify({"error": "No text detected in the document"}), 400
@@ -162,6 +195,10 @@ class GoogleOCR:
 
         except Exception as e:
             return jsonify({"error": f"Failed to process document: {str(e)}"}), 500
+        finally:
+            # Ensure cleanup happens even if an error occurs
+            if input_blob or output_blobs:
+                self._cleanup_resources(input_blob, output_blobs)
 
     def upload(self, request: Request):
         file = request.files.get('file')
