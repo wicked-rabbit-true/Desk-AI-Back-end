@@ -1,4 +1,7 @@
+import time
+import json
 import os
+import mimetypes
 from pathlib import Path
 from flask import jsonify, Request
 from google.cloud import vision, storage
@@ -6,23 +9,21 @@ from google.oauth2 import service_account
 from google.auth.exceptions import DefaultCredentialsError
 from openai import OpenAI
 from utils.upload import upload_file
-import fitz  # PyMuPDF
-import io
-import time
-import json
-import mimetypes
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Dict, Any
+from typing import List
 
 ALLOWED_EXTENSIONS = {'pdf', 'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'ico', 'webp', 'heic', 'heif', 'doc', 'docx'}
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+GOOGLE_APPLICATION_CREDENTIALS = os.getenv('GOOGLE_APPLICATION_CREDENTIALS', "")
+
 if not OPENAI_API_KEY:
     raise Exception("OPENAI_API_KEY environment variable is not set")
 
 class GoogleOCR:
     def __init__(self):
         try:
-            credentials_path = os.getenv('GOOGLE_APPLICATION_CREDENTIALS', "")
+            credentials_path = os.path.join(os.path.dirname(__file__), GOOGLE_APPLICATION_CREDENTIALS)
+
             if credentials_path and os.path.exists(credentials_path):
                 credentials = service_account.Credentials.from_service_account_file(credentials_path)
                 self.client = vision.ImageAnnotatorClient(credentials=credentials)
