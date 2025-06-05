@@ -16,5 +16,6 @@ def transcribe_video():
 
 @video_bp.route('/uploads/video_transcription/frame_segment/<filename>', methods=['GET'])
 def get_frame_image(filename):
-    print(filename)
-    return send_from_directory("uploads/video_transcription/frame_segment/", filename)
+    uploads_dir = os.path.join(os.getcwd(), "uploads/video_transcription/frame_segment/")
+    return send_from_directory(uploads_dir, filename)
+    
