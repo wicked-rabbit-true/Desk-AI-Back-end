@@ -40,3 +40,7 @@ Thumbs.db
 uploads/
 static/
 media/
+
+radiant-mason-455819-q6-bc1e886f9078.json
+env/
+data/*.json
