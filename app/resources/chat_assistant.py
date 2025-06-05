@@ -18,17 +18,20 @@ class ChatAssistant:
         try:
             # Open the file using UTF-8 encoding to avoid charset issues.
             if train_data_path == "" :
-                train_data = """No transcription data"""
+                instructions = f"""
+                You are a helpful AI assistant that assists users.
+                """
             else:
-                with open(train_data_path, 'r', encoding='utf-8') as train_file:
-                    train_data = json.load(train_file)
-                    
-            assistant = self.client.beta.assistants.create(
-                name="Personal AI Assistant",
-                instructions=f"""
+                instructions = f"""
                 You are a helpful AI assistant that assists the following transcription. 
                 Transcription: \n {train_data}
-                """,
+                """
+                with open(train_data_path, 'r', encoding='utf-8') as train_file:
+                    train_data = json.load(train_file)
+            
+            assistant = self.client.beta.assistants.create(
+                name="Personal AI Assistant",
+                instructions=instructions,
                 model="gpt-4o",
             )
                     
