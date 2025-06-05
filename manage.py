@@ -12,4 +12,4 @@ if __name__ == '__main__':
     port = int(os.getenv('SERVER_PORT', 8000))
     print(f"Starting Socket.IO server on {host}:{port}")
 
-    socketio.run(app, host=host, port=port, debug=True, use_reloader=False)
+    socketio.run(app, host=host, port=port, allow_unsafe_werkzeug=True)
